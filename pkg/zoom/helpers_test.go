@@ -167,3 +167,38 @@ func TestIsAPIErrorCodeMatchesWrappedErrorRegardlessOfStatus(t *testing.T) {
 	assert.True(t, IsAPIErrorCode(errors.Join(errors.New("request failed"), scopeErr), MissingScopeErrorCode))
 	assert.False(t, IsAPIErrorCode(scopeErr, UserNotFoundErrorCode))
 }
+
+func TestMapPermissionError(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		statusCode int
+		body       string
+		wantCode   codes.Code
+	}{
+		{"no permission", http.StatusBadRequest, `{"code":200,"message":"No permission."}`, codes.PermissionDenied},
+		{"missing scope", http.StatusBadRequest, `{"code":200,"message":"Invalid access token, does not contain permissions:[Contacts:Read]."}`, codes.PermissionDenied},
+		{"other 400", http.StatusBadRequest, `{"code":1234,"message":"bad field"}`, codes.InvalidArgument},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tt.statusCode)
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			t.Cleanup(server.Close)
+
+			client, err := NewClient(t.Context(), server.Client(), "token", server.URL)
+			require.NoError(t, err)
+			_, err = client.doRequest(t.Context(), server.URL+"/roles", nil, http.MethodGet, nil, nil)
+			require.Error(t, err)
+			st, ok := status.FromError(err)
+			require.True(t, ok)
+			require.Equal(t, tt.wantCode, st.Code())
+			require.Contains(t, err.Error(), tt.body)
+			require.True(t, IsAPIErrorCode(err, 200) || IsAPIErrorCode(err, 1234))
+		})
+	}
+}
