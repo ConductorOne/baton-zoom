@@ -420,5 +420,5 @@ func (c *Client) doRequest(ctx context.Context, rawURL string, res any, method s
 
 	annos := annotations.Annotations{}
 	annos.WithRateLimiting(rateLimit)
-	return annos, err
+	return annos, mapPermissionError(err)
 }
