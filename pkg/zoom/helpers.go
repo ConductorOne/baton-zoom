@@ -139,6 +139,22 @@ func mapAuthenticationError(err error) error {
 	}
 }
 
+// mapPermissionError re-codes Zoom's missing-scope and missing-permission 400
+// responses as PermissionDenied. uhttp maps every 400 to InvalidArgument, but
+// these are customer permission problems, not connector bugs. The original
+// error stays in the chain and its full message is kept.
+func mapPermissionError(err error) error {
+	apiErr := &APIError{}
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusBadRequest {
+		return err
+	}
+	text := strings.ToLower(apiErr.Message() + " " + apiErr.Body)
+	if !strings.Contains(text, "no permission") && !strings.Contains(text, "does not contain permissions") {
+		return err
+	}
+	return uhttp.WrapErrors(codes.PermissionDenied, "permission denied", err)
+}
+
 // withZoomErrorResponse preserves Zoom's typed API error envelope.
 func withZoomErrorResponse(apiErr *APIError) uhttp.DoOption {
 	return func(resp *uhttp.WrapperResponse) error {
